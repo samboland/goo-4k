@@ -384,10 +384,24 @@ draw_hook:                          # rcx=renderer rdx=graphics
     minss xmm0, dword ptr [rip+g_one]
     movss dword ptr [rip+g_alpha], xmm0
     mov   dword ptr [rip+g_indraw], 1
-    # ---- bodies: save cur, write lerp
+    # ---- bodies: predict free drags, interpolate everything else
     xor   r12d, r12d
     test  dword ptr [rip+g_flags], 1
     jz    wdone
+    # Keep the level in r10 for the call-free body loop. Time scale is in ticks.
+    call  _start+(WOG_GET-BASE)
+    xor   r10d, r10d
+    mov   rcx, [rax+0x10]
+    test  rcx, rcx
+    jz    wloop
+    movss xmm0, dword ptr [rax+0x50]
+    xorps xmm1, xmm1
+    ucomiss xmm0, xmm1
+    jbe   wloop                         # paused
+    mulss xmm0, dword ptr [rip+g_alpha]
+    movss dword ptr [rsp+0x28], xmm0
+    call  _start+(MODEL_LEVEL-BASE)
+    mov   r10, rax
 wloop:
     cmp   r12d, dword ptr [rip+g_nworlds]
     jae   wdone
@@ -435,6 +449,34 @@ bloop:
     ucomiss xmm0, dword ptr [rip+g_body_max]
     ja    bnext
     movss xmm1, dword ptr [rip+g_alpha]
+    test  r10, r10
+    jz    body_lerp
+    cmp   rax, [r10+0x1a8]              # Level's four player slots
+    je    body_held
+    cmp   rax, [r10+0x1b0]
+    je    body_held
+    cmp   rax, [r10+0x1b8]
+    je    body_held
+    cmp   rax, [r10+0x1c0]
+    jne   body_lerp
+body_held:
+    cmp   dword ptr [rax+0x1a0], 3      # dragging, not detaching
+    jne   body_lerp
+    cmp   qword ptr [rax+0x38], 0       # velocity is in world space
+    jne   body_lerp
+    mov   rcx, [rax+0x58]
+    test  rcx, rcx
+    jz    body_lerp
+    # Read ODE velocity directly. The game's getter also writes a cached copy.
+    movq  xmm0, qword ptr [rcx+0x108]
+    movss xmm2, dword ptr [rsp+0x28]
+    shufps xmm2, xmm2, 0
+    mulps xmm0, xmm2
+    movq  xmm2, qword ptr [rax+0x28]
+    addps xmm0, xmm2
+    movq  qword ptr [rax+0x28], xmm0
+    jmp   body_rotation
+body_lerp:
     movss xmm0, dword ptr [rax+0x28]
     subss xmm0, dword ptr [rsi+8]
     mulss xmm0, xmm1
@@ -445,6 +487,7 @@ bloop:
     mulss xmm0, xmm1
     addss xmm0, dword ptr [rsi+0xc]
     movss dword ptr [rax+0x2c], xmm0
+body_rotation:
     movss xmm0, dword ptr [rax+0x30]
     subss xmm0, dword ptr [rsi+0x10]
     movaps xmm2, xmm0

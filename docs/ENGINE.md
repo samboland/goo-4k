@@ -88,9 +88,16 @@ Appended: the `.goo` section (about 11 KB) from `cave.s`:
 - `tick_hook`: clears the world list, bumps a tick counter, stores `QueryPerformanceCounter`,
   snapshots the camera position, and runs the F5 debug spawn when requested.
 - `draw_hook`: alpha = clamp((now - tick) * 50 / freq, 0, 1). Writes prev + (cur - prev) *
-  alpha into every body still at its snapshot slot (skipped when a body moved more than 200 px or
+  alpha into ordinary bodies still at their snapshot slots (skipped when a body moved more than 200 px or
   rotated more than 3 rad in one tick, which means slot reuse or an angle wrap), the camera, and
   the live mouse position into each cursor head; sets dirty bytes; calls the stock draw; restores.
+  For a freely dragged ball, XY uses `cur + velocity * timeScale * alpha`. This removes one
+  tick of visual delay. A sharp reversal can cause a correction at the next tick.
+  The player slots at Level+0x1a8..0x1c0 identify held balls (grab 0x1400413d0, release
+  0x1400499d6). Require state 3 at body+0x1a0, no parent and a positive time scale.
+  Read XY velocity from ODE+0x108 (0x140209a00) to avoid the cache write in 0x140202d60.
+  Run `python tools/interp/test_drag.py PATH_TO_PATCHED_EXE` with Unicorn 2 to test the
+  assembled hook against mock objects and verify that it restores both positions.
 - `time_hook`: stock formula, plus alpha ticks only while inside draw and only for the three
   animation call sites. Every other reader sees tick-exact time.
 - `anim_hook`: per animation object (table of 1024; when full, a slot not drawn for more than
