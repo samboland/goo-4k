@@ -6,8 +6,12 @@ Wog::vftable+0x30 -> tick_hook, WogRenderer::vftable+8 -> draw_hook, a jmp at th
 of Wog::time -> time_hook, and a jmp at the start of the keyframe animation evaluator
 -> anim_hook. Tick rate stays stock (50).
 """
-import argparse, struct, subprocess, pathlib, tempfile
-p=argparse.ArgumentParser(); p.add_argument('src'); p.add_argument('dst'); a=p.parse_args()
+import argparse, struct, subprocess, pathlib, re, tempfile
+p=argparse.ArgumentParser(); p.add_argument('src'); p.add_argument('dst')
+p.add_argument('--debug-level', metavar='ID', help='open a level directly without the intro or camera tour')
+a=p.parse_args()
+if a.debug_level is not None and not re.fullmatch(r'[A-Za-z0-9_-]+', a.debug_level):
+    p.error('--debug-level expects a level folder name such as EconomicDivide')
 here=pathlib.Path(__file__).parent
 d=bytearray(open(a.src,'rb').read())
 pe=struct.unpack_from('<I',d,0x3c)[0]; opt=pe+24
@@ -25,7 +29,10 @@ with tempfile.TemporaryDirectory() as t:
     try: rev=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=here).decode().strip()
     except Exception: rev='nogit'
     stamp=datetime.datetime.now().strftime('%m-%d %H:%M')+' '+rev
-    (t/'cave.s').write_text((here/'cave.s').read_text().replace('BUILD_STAMP',stamp))
+    source=(here/'cave.s').read_text().replace('BUILD_STAMP',stamp)
+    if a.debug_level:
+        source='.set DEBUG_BOOT, 1\n'+source.replace('DEBUG_LEVEL_NAME',a.debug_level)
+    (t/'cave.s').write_text(source)
     subprocess.check_call(['as','--64','-o',str(t/'c.o'),str(t/'cave.s')])
     subprocess.check_call(['gcc','-c','-O2','-ffreestanding','-fno-builtin','-fno-tree-loop-distribute-patterns','-fno-stack-protector','-fno-asynchronous-unwind-tables','-mno-stack-arg-probe','-fno-jump-tables','-o',str(t/'soften.o'),str(here/'soften.c')])
     und=[l for l in subprocess.check_output(['nm',str(t/'soften.o')]).decode().splitlines() if ' U ' in l]
@@ -54,6 +61,25 @@ def jmp_patch(va,expect_hex,target):
     assert d[o:o+n]==bytes.fromhex(expect_hex), d[o:o+n].hex()
     d[o:o+n]=b'\xe9'+struct.pack('<i',target-(va+5))+b'\x90'*(n-5)
 # --- hooks ---
+if a.debug_level:
+    jmp_patch(0x14008908d,'4889b788000000',syms['debug_start'])
+    # Preserve both state changes and the main transition that loads the level.
+    # Pass null for the optional intro and outro movie names. Use the game's
+    # skip-tour branch, which takes the final camera position and zoom.
+    for site, expected, replacement in (
+        (0x140058b15, '4c8d053ca22500', '4531c0'),     # xor r8d,r8d
+        (0x140058bb1, '488d05d8a12500', '31c0'),       # xor eax,eax
+        (0x1400393f2, '440fb6b520010000', '41be01000000'),  # mov r14d,1
+    ):
+        o=va2off(site); n=len(expected)//2
+        if d[o:o+n]!=bytes.fromhex(expected):
+            raise ValueError(f'unexpected debug patch site {site:#x}')
+        d[o:o+n]=bytes.fromhex(replacement).ljust(n,b'\x90')
+    # Keep the sandbox framebuffer settings separate from the Steam install.
+    for site in (0x1402b7c38, 0x1402b7c68):  # config.ini and config.ini.old
+        o=va2off(site)
+        assert d[o:o+10]==b'config.ini'
+        d[o:o+10]=b'goo4kd.ini'
 SCENE_TICK=0x14009af30
 for s in (0x14004ea6e,0x14004ea9f,0x140061597,0x1400615cf,0x140061d9a):
     o=va2off(s); assert d[o]==0xe8 and struct.unpack_from('<i',d,o+1)[0]+s+5==SCENE_TICK, hex(s)

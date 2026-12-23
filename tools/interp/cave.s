@@ -1174,3 +1174,13 @@ raster_wrap:
     mov   dword ptr [rip+g_st_raster_max], ecx
 2:  add   rsp, 0x48
     ret
+
+.ifdef DEBUG_BOOT
+# Set the stock test-level pointer in Wog's constructor. No absolute addresses.
+.globl debug_start
+debug_start:
+    lea   rax, [rip+debug_level]
+    mov   [rdi+0x88], rax
+    jmp   _start+(0x140089094-BASE)
+debug_level: .asciz "DEBUG_LEVEL_NAME"
+.endif

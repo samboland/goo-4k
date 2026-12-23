@@ -55,6 +55,23 @@ addresses. `FUN_` names are Ghidra's.
   `fbo_width`, `fbo_height`, `screen_width`, `screen_height`. Undocumented keys read by the exe:
   `max_aspect_ratio`, `fullscreen`.
 
+## Debug startup
+
+For a sandbox build, append `--debug-level EconomicDivide` to the usual
+`tools/interp/build.py` command. Use the folder name under `game/res/levels`.
+This build reads `goo4kd.ini` in the normal config directory. It still shares the game profile.
+Omit the option for the normal startup and config.
+With Unicorn 2, run `python tools/interp/test_boot.py normal.exe debug.exe EconomicDivide`
+to check the debug patches at two load addresses.
+
+In Steam build 20824155, the constructor at 0x14008908d clears Wog+0x88.
+The debug hook sets it to the level name. The game skips intro loading at 0x14008ccd3
+and selects the level at 0x14008d6eb. Null movie names at 0x140058b15 and 0x140058bb1
+keep the state changes and the main loader at 0x14003d743. The camera loop at
+0x1400393f2 takes the last waypoint without scheduling moves or pauses.
+These sites were checked with GNU objdump against the stock executable (SHA-256
+`c99a90a5ee66cc82b3caf4ac60eb49bab4937cfadfdb26677b065089a9fbb379`).
+
 ## Patches (tools/interp/build.py, applied by the installer)
 
 In place, 123 bytes:
