@@ -65,7 +65,41 @@ def jmp_patch(va,expect_hex,target):
     d[o:o+n]=b'\xe9'+struct.pack('<i',target-(va+5))+b'\x90'*(n-5)
 # --- hooks ---
 if a.supersample:
-    jmp_patch(0x1400c138b,'898b1c010000',syms['supersample_fbo'])
+    # Only scale GL arguments. Mouse conversion uses the renderer's saved sizes
+    # as the bounds of the image within the window, including letterboxing.
+    for site,slot,hook in (
+        (0x1400c14be,0x140368440,'ss_color'),
+        (0x1400c1515,0x140367b48,'ss_depth'),
+        (0x1400bd1d9,0x140368538,'ss_viewport'),
+        (0x1400be58a,0x140368538,'ss_viewport'),
+    ):
+        o=va2off(site)
+        if d[o:o+6]!=b'\xff\x15'+struct.pack('<i',slot-(site+6)):
+            raise ValueError(f'unexpected GL call at {site:#x}')
+        d[o:o+6]=b'\xe8'+struct.pack('<i',syms[hook]-(site+5))+b'\x90'
+
+    # Declare system DPI awareness before SDL initializes, including when the
+    # exe has a different name and no Windows high-DPI compatibility setting.
+    # In this build RT_MANIFEST/1 is the last resource, followed by file padding.
+    rs=sec(names.index(b'.rsrc'))
+    size,rva,capacity=struct.unpack_from('<III',d,rs+8)
+    entry=va2off(0x14038b0d8)
+    start,length=struct.unpack_from('<II',d,entry)
+    if (start,length)!=(0x3949c8,381) or start+length+3!=rva+size:
+        raise ValueError('unexpected manifest layout')
+    o=va2off(IMG+start)
+    xml=re.sub(rb'>\s+<',b'><',d[o:o+length].strip())
+    xml=xml.removesuffix(b'</assembly>')+(
+        b'<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>'
+        b'<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>'
+        b'</windowsSettings></application></assembly>')
+    used=(start-rva+len(xml)+3)&~3
+    if used>capacity or any(d[o+length:o+len(xml)]):
+        raise ValueError('insufficient manifest padding')
+    d[o:o+len(xml)]=xml
+    struct.pack_into('<I',d,entry+4,len(xml))
+    struct.pack_into('<I',d,rs+8,used)
+    struct.pack_into('<I',d,opt+112+2*8+4,used)  # resource directory size
 if a.debug_level:
     jmp_patch(0x14008908d,'4889b788000000',syms['debug_start'])
     # Preserve both state changes and the main transition that loads the level.

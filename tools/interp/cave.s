@@ -1176,15 +1176,21 @@ raster_wrap:
     ret
 
 .ifdef SUPERSAMPLE
-# After aspect correction, before comparing with the allocated FBO size.
-# The final GL_LINEAR draw resolves a 2x2 block per display pixel.
-.globl supersample_fbo
-supersample_fbo:
-    add   ecx, ecx
-    add   edx, edx
-    mov   [rbx+0x120], edx
-    mov   [rbx+0x11c], ecx             # displaced width store
-    jmp   _start+(0x1400c1391-BASE)
+# Tail-call GL with twice the scene dimensions. Leave the window viewport
+# and the renderer's input bounds untouched. The final draw resolves 2x2.
+.globl ss_color, ss_depth, ss_viewport
+ss_color:                               # glTexImage2D: arguments 4 and 5
+    add   r9d, r9d
+    shl   dword ptr [rsp+0x28], 1
+    jmp   qword ptr [rip+_start+(0x140368440-BASE)]
+ss_depth:                               # glRenderbufferStorage: arguments 3 and 4
+    add   r8d, r8d
+    add   r9d, r9d
+    jmp   qword ptr [rip+_start+(0x140367b48-BASE)]
+ss_viewport:                            # glViewport: arguments 3 and 4
+    add   r8d, r8d
+    add   r9d, r9d
+    jmp   qword ptr [rip+_start+(0x140368538-BASE)]
 .endif
 
 .ifdef DEBUG_BOOT

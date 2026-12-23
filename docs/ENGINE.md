@@ -61,13 +61,16 @@ Add `--supersample` to the `tools/interp/build.py` command for four samples per 
 At 3840×2160 this renders 7680×4320. The extra GPU work can reduce the frame rate.
 The default build keeps the original render size.
 
-The hook doubles the scene framebuffer dimensions at 0x1400c138b after aspect correction,
-before the allocation check. The scene viewport reads those dimensions at 0x1400bd1c7.
-The logical game size and window size stay unchanged. The final draw uses linear filtering
+Only the GL arguments for scene color (0x1400c14be), depth (0x1400c1515) and the scene
+viewport (0x1400bd1d9, 0x1400be58a) double. The input conversion at 0x1400a98e0 reads
+the original aspect-corrected bounds at renderer+0x11c/+0x120 to remove letterboxing.
+Doubling those fields maps the mouse to the central half of each axis. Supersampled
+builds declare system DPI awareness in the manifest before SDL initializes.
+The final draw uses linear filtering
 (0x1400c141a) at the window resolution. At an exact 2:1 ratio this averages four samples,
 including separate depth tests at the cliff edge and coverage at rotated sprite boundaries.
 Run `python tools/interp/test_supersample.py PATH_TO_PATCHED_EXE` with Unicorn 2
-to check the hook across repeated resizes.
+to check the input bounds and GL arguments across repeated resizes.
 
 ## Debug startup
 
