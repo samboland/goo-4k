@@ -1175,6 +1175,18 @@ raster_wrap:
 2:  add   rsp, 0x48
     ret
 
+.ifdef SUPERSAMPLE
+# After aspect correction, before comparing with the allocated FBO size.
+# The final GL_LINEAR draw resolves a 2x2 block per display pixel.
+.globl supersample_fbo
+supersample_fbo:
+    add   ecx, ecx
+    add   edx, edx
+    mov   [rbx+0x120], edx
+    mov   [rbx+0x11c], ecx             # displaced width store
+    jmp   _start+(0x1400c1391-BASE)
+.endif
+
 .ifdef DEBUG_BOOT
 # Set the stock test-level pointer in Wog's constructor. No absolute addresses.
 .globl debug_start

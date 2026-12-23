@@ -55,6 +55,20 @@ addresses. `FUN_` names are Ghidra's.
   `fbo_width`, `fbo_height`, `screen_width`, `screen_height`. Undocumented keys read by the exe:
   `max_aspect_ratio`, `fullscreen`.
 
+## Supersampling
+
+Add `--supersample` to the `tools/interp/build.py` command for four samples per pixel.
+At 3840×2160 this renders 7680×4320. The extra GPU work can reduce the frame rate.
+The default build keeps the original render size.
+
+The hook doubles the scene framebuffer dimensions at 0x1400c138b after aspect correction,
+before the allocation check. The scene viewport reads those dimensions at 0x1400bd1c7.
+The logical game size and window size stay unchanged. The final draw uses linear filtering
+(0x1400c141a) at the window resolution. At an exact 2:1 ratio this averages four samples,
+including separate depth tests at the cliff edge and coverage at rotated sprite boundaries.
+Run `python tools/interp/test_supersample.py PATH_TO_PATCHED_EXE` with Unicorn 2
+to check the hook across repeated resizes.
+
 ## Debug startup
 
 For a sandbox build, append `--debug-level EconomicDivide` to the usual

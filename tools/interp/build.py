@@ -9,6 +9,7 @@ of Wog::time -> time_hook, and a jmp at the start of the keyframe animation eval
 import argparse, struct, subprocess, pathlib, re, tempfile
 p=argparse.ArgumentParser(); p.add_argument('src'); p.add_argument('dst')
 p.add_argument('--debug-level', metavar='ID', help='open a level directly without the intro or camera tour')
+p.add_argument('--supersample', action='store_true', help='render at twice the width and height for 4x antialiasing')
 a=p.parse_args()
 if a.debug_level is not None and not re.fullmatch(r'[A-Za-z0-9_-]+', a.debug_level):
     p.error('--debug-level expects a level folder name such as EconomicDivide')
@@ -32,6 +33,8 @@ with tempfile.TemporaryDirectory() as t:
     source=(here/'cave.s').read_text().replace('BUILD_STAMP',stamp)
     if a.debug_level:
         source='.set DEBUG_BOOT, 1\n'+source.replace('DEBUG_LEVEL_NAME',a.debug_level)
+    if a.supersample:
+        source='.set SUPERSAMPLE, 1\n'+source
     (t/'cave.s').write_text(source)
     subprocess.check_call(['as','--64','-o',str(t/'c.o'),str(t/'cave.s')])
     subprocess.check_call(['gcc','-c','-O2','-ffreestanding','-fno-builtin','-fno-tree-loop-distribute-patterns','-fno-stack-protector','-fno-asynchronous-unwind-tables','-mno-stack-arg-probe','-fno-jump-tables','-o',str(t/'soften.o'),str(here/'soften.c')])
@@ -61,6 +64,8 @@ def jmp_patch(va,expect_hex,target):
     assert d[o:o+n]==bytes.fromhex(expect_hex), d[o:o+n].hex()
     d[o:o+n]=b'\xe9'+struct.pack('<i',target-(va+5))+b'\x90'*(n-5)
 # --- hooks ---
+if a.supersample:
+    jmp_patch(0x1400c138b,'898b1c010000',syms['supersample_fbo'])
 if a.debug_level:
     jmp_patch(0x14008908d,'4889b788000000',syms['debug_start'])
     # Preserve both state changes and the main transition that loads the level.
