@@ -55,6 +55,24 @@ addresses. `FUN_` names are Ghidra's.
   `fbo_width`, `fbo_height`, `screen_width`, `screen_height`. Undocumented keys read by the exe:
   `max_aspect_ratio`, `fullscreen`.
 
+## Terrain shadows
+
+Add `--soft-shadows` to the build to fade shadows and glows with terrain opacity.
+This option works independently of supersampling. It uses one extra byte per scene pixel.
+The default build still uses the 25% cutoff.
+
+The renderer loads the fragment shader at 0x1400bcd88. The alpha uniform at
+0x1400c0c1d brackets terrain draws. The depth test ends at 0x1400c0ea2.
+In the recorded level frame these correspond to GL calls 7044869, 7044886 and 7045035.
+The first hook adds an R8 attachment for coverage. The shader writes white with the
+terrain alpha, so ordinary alpha blending accumulates coverage. The second transition
+detaches the mask before sampling it on texture unit 1. Depth still rejects shadows
+outside the terrain. Disabling depth testing also disables mask sampling.
+Without a usable scene framebuffer the shader falls back to the 25% cutoff.
+
+Run `python tools/interp/test_shadows.py PATH_TO_PATCHED_EXE` with ModernGL to test
+the embedded shader against all 256 opacity values offscreen.
+
 ## Supersampling
 
 Add `--supersample` to the `tools/interp/build.py` command for four samples per pixel.

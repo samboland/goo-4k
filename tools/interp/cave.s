@@ -1193,6 +1193,25 @@ ss_viewport:                            # glViewport: arguments 3 and 4
     jmp   qword ptr [rip+_start+(0x140368538-BASE)]
 .endif
 
+.ifdef SOFT_SHADOWS
+.balign 4
+shadow_mask:
+    .long 0,0,0,0,0                     # Mask in shadow.c
+    .long 0x8ce0,0x8ce1
+    .asciz "terrain"
+    .asciz "maskSize"
+.globl shadow_end, shadow_alpha
+shadow_end:
+    mov   edx, -1
+shadow_alpha:
+    mov   rcx, rdi
+    lea   r8, [rip+_start+(0x140000000-BASE)]
+    lea   r9, [rip+shadow_mask]
+    jmp   shadow_pass
+.globl shadow_shader
+shadow_shader: .byte SHADOW_SHADER_BYTES
+.endif
+
 .ifdef DEBUG_BOOT
 # Set the stock test-level pointer in Wog's constructor. No absolute addresses.
 .globl debug_start

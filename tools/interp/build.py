@@ -10,6 +10,7 @@ import argparse, struct, subprocess, pathlib, re, tempfile
 p=argparse.ArgumentParser(); p.add_argument('src'); p.add_argument('dst')
 p.add_argument('--debug-level', metavar='ID', help='open a level directly without the intro or camera tour')
 p.add_argument('--supersample', action='store_true', help='render at twice the width and height for 4x antialiasing')
+p.add_argument('--soft-shadows', action='store_true', help='fade depth-tested shadows with terrain opacity')
 a=p.parse_args()
 if a.debug_level is not None and not re.fullmatch(r'[A-Za-z0-9_-]+', a.debug_level):
     p.error('--debug-level expects a level folder name such as EconomicDivide')
@@ -35,12 +36,20 @@ with tempfile.TemporaryDirectory() as t:
         source='.set DEBUG_BOOT, 1\n'+source.replace('DEBUG_LEVEL_NAME',a.debug_level)
     if a.supersample:
         source='.set SUPERSAMPLE, 1\n'+source
+    if a.soft_shadows:
+        source='.set SOFT_SHADOWS, 1\n'+source
+        shader=(here/'shadow.frag').read_bytes()+b'\0'
+        source=source.replace('SHADOW_SHADER_BYTES',','.join(map(str,shader)))
     (t/'cave.s').write_text(source)
     subprocess.check_call(['as','--64','-o',str(t/'c.o'),str(t/'cave.s')])
-    subprocess.check_call(['gcc','-c','-O2','-ffreestanding','-fno-builtin','-fno-tree-loop-distribute-patterns','-fno-stack-protector','-fno-asynchronous-unwind-tables','-mno-stack-arg-probe','-fno-jump-tables','-o',str(t/'soften.o'),str(here/'soften.c')])
-    und=[l for l in subprocess.check_output(['nm',str(t/'soften.o')]).decode().splitlines() if ' U ' in l]
-    assert not und, 'soften.c must be freestanding: '+' '.join(und)
-    subprocess.check_call(['ld',f'-Ttext={SEC_VA:#x}','-e','_start','-o',str(t/'c.elf'),str(t/'c.o'),str(t/'soften.o')],stderr=subprocess.DEVNULL)
+    objects=[str(t/'c.o')]
+    for name in (['soften','shadow'] if a.soft_shadows else ['soften']):
+        obj=str(t/(name+'.o'))
+        subprocess.check_call(['gcc','-c','-O2','-ffreestanding','-fno-builtin','-fno-tree-loop-distribute-patterns','-fno-stack-protector','-fno-asynchronous-unwind-tables','-mno-stack-arg-probe','-fno-jump-tables','-o',obj,str(here/(name+'.c'))])
+        und=[l for l in subprocess.check_output(['nm',obj]).decode().splitlines() if ' U ' in l]
+        assert not und, name+'.c must be freestanding: '+' '.join(und)
+        objects.append(obj)
+    subprocess.check_call(['ld',f'-Ttext={SEC_VA:#x}','-e','_start','-o',str(t/'c.elf'),*objects],stderr=subprocess.DEVNULL)
     subprocess.check_call(['objcopy','-O','binary','-j','.text',str(t/'c.elf'),str(t/'c.bin')])
     blob=(t/'c.bin').read_bytes()
     syms={l.split()[2]:int(l.split()[0],16) for l in subprocess.check_output(['nm',str(t/'c.elf')]).decode().splitlines() if len(l.split())==3}
@@ -64,6 +73,19 @@ def jmp_patch(va,expect_hex,target):
     assert d[o:o+n]==bytes.fromhex(expect_hex), d[o:o+n].hex()
     d[o:o+n]=b'\xe9'+struct.pack('<i',target-(va+5))+b'\x90'*(n-5)
 # --- hooks ---
+def hook_gl(site,slot,hook):
+    o=va2off(site)
+    if d[o:o+6]!=b'\xff\x15'+struct.pack('<i',slot-(site+6)):
+        raise ValueError(f'unexpected GL call at {site:#x}')
+    d[o:o+6]=b'\xe8'+struct.pack('<i',syms[hook]-(site+5))+b'\x90'
+
+if a.soft_shadows:
+    hook_gl(0x1400c0c1d,0x140368af0,'shadow_alpha')
+    hook_gl(0x1400c0ea2,0x140367d60,'shadow_end')
+    site=0x1400bcd88  # load the fragment source by relative address
+    o=va2off(site)
+    assert d[o:o+7]==bytes.fromhex('488b15713c2900')
+    d[o:o+7]=b'\x48\x8d\x15'+struct.pack('<i',syms['shadow_shader']-(site+7))
 if a.supersample:
     # Only scale GL arguments. Mouse conversion uses the renderer's saved sizes
     # as the bounds of the image within the window, including letterboxing.
@@ -73,10 +95,7 @@ if a.supersample:
         (0x1400bd1d9,0x140368538,'ss_viewport'),
         (0x1400be58a,0x140368538,'ss_viewport'),
     ):
-        o=va2off(site)
-        if d[o:o+6]!=b'\xff\x15'+struct.pack('<i',slot-(site+6)):
-            raise ValueError(f'unexpected GL call at {site:#x}')
-        d[o:o+6]=b'\xe8'+struct.pack('<i',syms[hook]-(site+5))+b'\x90'
+        hook_gl(site,slot,hook)
 
     # Declare system DPI awareness before SDL initializes, including when the
     # exe has a different name and no Windows high-DPI compatibility setting.
